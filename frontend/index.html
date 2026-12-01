@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TripBuilderAI — AI Trip Planner</title>
+    <meta name="description" content="TripBuilderAI plans your whole trip — transport, hotels, weather and a day-by-day itinerary — with a team of AI agents." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#0891b2" />
+    <meta name="application-name" content="TripBuilderAI" />
+    <meta name="apple-mobile-web-app-title" content="TripBuilderAI" />
+    <script>
+      // Set the theme before React mounts so there is no flash of the wrong one.
+      (function () {
+        var t = null;
+        try { t = localStorage.getItem("tripbuilderai.theme"); } catch (e) {}
+        if (!t) t = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        document.documentElement.setAttribute("data-theme", t);
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

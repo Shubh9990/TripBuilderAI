@@ -1,0 +1,129 @@
+name: tripbuilderai
+
+services:
+  # FastAPI + LangGraph API (backend/)
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: tripbuilderai-backend:latest
+    restart: unless-stopped
+    ports:
+      # Exposed so you can open http://localhost:8000/docs. The React app
+      # reaches the API through nginx, not through this port.
+      - "${API_PORT:-8000}:8000"
+
+    # API keys and DATABASE_URL come from backend/.env. Nothing secret is
+    # baked into the image - see backend/.dockerignore.
+    env_file:
+      - ./backend/.env
+
+    environment:
+      # Inside the compose network Redis is reachable by service name.
+      REDIS_URL: redis://redis:6379/0
+      CACHE_ENABLED: "true"
+      HOST: 0.0.0.0
+      PORT: "8000"
+
+    depends_on:
+      redis:
+        condition: service_healthy
+
+    volumes:
+      - uv-cache:/home/app/.cache/uv
+
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+  # React app (frontend/), built and served by nginx, which also proxies
+  # /api and /health to the backend service.
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: tripbuilderai-frontend:latest
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-3000}:80"
+    depends_on:
+      - backend
+
+  redis:
+        condition: service_healthy
+
+    volumes:
+      # Download cache for uv. The aviationstack MCP server itself is already
+      # baked into the image at UV_TOOL_DIR (/home/app/.local/share/uv/tools),
+      # which this mount does not shadow - so `uvx aviationstack-mcp` works
+      # even on a cold volume. This just avoids re-downloading on the fallback
+      # path where the build-time install did not succeed.
+      - uv-cache:/home/app/.cache/uv
+
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      # Exposed so you can run the app outside Docker against this Redis.
+      # Drop this line in production.
+      - "${REDIS_PORT:-6379}:6379"
+
+    # Redis is a pure cache here - LangGraph checkpoints live in PostgreSQL -
+    # so evicting under memory pressure is safe. appendonly keeps a warm cache
+    # across restarts.
+    command: >
+      redis-server
+      --appendonly yes
+      --maxmemory 256mb
+      --maxmemory-policy allkeys-lru
+
+    volumes:
+      - redis-data:/data
+
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      start_period: 5s
+      retries: 5
+
+  # Optional local PostgreSQL for the LangGraph checkpointer, for working
+  # offline instead of against Render. Not started by default.
+  #
+  #   docker compose --profile local-db up -d
+  #
+  # Then point DATABASE_URL (in backend/.env) at it:
+  #   DATABASE_URL=postgresql://tripbuilderai:tripbuilderai@postgres:5432/tripbuilderai?sslmode=disable
+  postgres:
+    profiles: ["local-db"]
+    image: postgres:16-alpine
+    restart: unless-stopped
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    environment:
+      POSTGRES_USER: tripbuilderai
+      POSTGRES_PASSWORD: tripbuilderai
+      POSTGRES_DB: tripbuilderai
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tripbuilderai -d tripbuilderai"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      retries: 5
+
+volumes:
+  redis-data:
+  postgres-data:
+  uv-cache:
